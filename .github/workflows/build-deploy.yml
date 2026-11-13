@@ -90,6 +90,27 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  deploy_heroku:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, frontend]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-heroku
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Deploy to Heroku
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
+        run: |
+          test -n "$HEROKU_API_KEY"
+          test -n "$HEROKU_APP_NAME"
+          git remote add heroku "https://heroku:${HEROKU_API_KEY}@git.heroku.com/${HEROKU_APP_NAME}.git"
+          git push heroku HEAD:main
+
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     needs: [test, frontend, image]

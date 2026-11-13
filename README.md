@@ -112,6 +112,8 @@ The feed returns `{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` ba
 
 ## Deploy
 
+**Heroku:** the app `liftlog-gym` uses the Node.js buildpack and then the Python buildpack. Heroku Postgres sets `DATABASE_URL` (remote connections use `sslmode=require`). Each release runs `alembic upgrade head` before the web dyno starts, and the web process serves the API plus the built frontend. GitHub Actions runs the tests and `alembic upgrade head` on every push, then the `deploy_heroku` job pushes `main` to Heroku. That job needs the secret `HEROKU_API_KEY` (`heroku auth:token`) and the variable `HEROKU_APP_NAME` (`liftlog-gym`). The app also needs `SECRET_KEY` of at least 32 characters.
+
 **Docker:** `docker compose -f docker-compose.prod.yaml up -d` starts Postgres, Redis, a one-off migration job, then the API. Set `DATABASE_PASSWORD`, `SECRET_KEY`, `CORS_ORIGINS`, and `S3_BUCKET` to store photos in S3. The container runs as a non-root user with gunicorn managing uvicorn workers (`WEB_CONCURRENCY`).
 
 **VPS:** every push to `main` that passes CI deploys automatically. The `deploy` job SSHes into the server and runs `deploy/deploy.sh`, which pulls `main`, installs dependencies, updates the systemd unit and nginx config, restarts (migrations run first via `deploy/gunicorn.service`), and fails the job if `/health` doesn't come back. One-off setup:

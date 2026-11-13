@@ -1,8 +1,9 @@
 import logging
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -45,6 +46,38 @@ async def unhandled_exception_handler(_request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
+FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+
+
+def _frontend_file(relative_path: str) -> Path | None:
+    dist = FRONTEND_DIST.resolve()
+    candidate = (dist / relative_path).resolve()
+    if dist not in candidate.parents or not candidate.is_file():
+        return None
+    return candidate
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/", include_in_schema=False)
+def frontend_index():
+    index = FRONTEND_DIST / "index.html"
+    if index.is_file():
+        return FileResponse(index)
+    return {"status": "ok", "docs": f"{API_PREFIX}/docs"}
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def frontend_spa(full_path: str):
+    if full_path == "health" or full_path.startswith(("api", "media")):
+        raise HTTPException(status_code=404)
+    asset = _frontend_file(full_path)
+    if asset is not None:
+        return FileResponse(asset)
+    index = FRONTEND_DIST / "index.html"
+    if index.is_file():
+        return FileResponse(index)
+    raise HTTPException(status_code=404)

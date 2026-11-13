@@ -1,7 +1,13 @@
 export const TOKEN_KEY = "gym-social-token";
 export const REFRESH_KEY = "gym-social-refresh";
 
-export const API_ORIGIN = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const configuredApiUrl = import.meta.env.VITE_API_URL;
+export const API_ORIGIN =
+  typeof configuredApiUrl === "string" && configuredApiUrl.length > 0
+    ? configuredApiUrl.replace(/\/$/, "")
+    : import.meta.env.DEV
+      ? "http://127.0.0.1:8000"
+      : "";
 export const API_URL = `${API_ORIGIN}/api/v1`;
 
 export function getToken() {
