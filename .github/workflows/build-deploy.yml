@@ -131,7 +131,7 @@ jobs:
           test "$status" = "succeeded"
           release=pending
           for _ in $(seq 1 30); do
-            release=$(curl -fsS "https://api.heroku.com/apps/${HEROKU_APP_NAME}/releases" "${auth[@]}" | jq -r '.[0].status')
+            release=$(curl -fsS "https://api.heroku.com/apps/${HEROKU_APP_NAME}/releases" "${auth[@]}" | jq -r 'max_by(.version).status')
             echo "release status: $release"
             if [ "$release" = "succeeded" ] || [ "$release" = "failed" ]; then
               break
