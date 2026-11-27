@@ -2,14 +2,18 @@ import { useEffect, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import BodyMap from "../BodyMap.jsx";
 import { api, logout as endSession } from "../api.js";
-import { formatKg, initials } from "../format.js";
+import { formatKg, initials, ordinal } from "../format.js";
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { user } = useOutletContext();
+  const { user, setUser } = useOutletContext();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState("");
   const [showAccount, setShowAccount] = useState(false);
+  const [username, setUsername] = useState("");
+  const [bodyweight, setBodyweight] = useState("");
+  const [height, setHeight] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -26,22 +30,43 @@ export default function Profile() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!profile) return;
+    setUsername(profile.username);
+    setBodyweight(profile.bodyweight_kg ?? "");
+    setHeight(profile.height_cm ?? "");
+  }, [profile]);
+
+  async function saveAccount(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await api("/users/me", {
+        method: "PATCH",
+        json: {
+          username,
+          bodyweight_kg: Number(bodyweight),
+          height_cm: Number(height),
+        },
+      });
+      setUser(updated);
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      setProfile(await api(`/users/me/profile?tz=${encodeURIComponent(zone)}`));
+      setShowAccount(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function logout() {
     await endSession();
     navigate("/login");
   }
 
   const maxVolume = Math.max(1, ...(profile?.week.map((item) => item.volume) || [1]));
-
-  function ordinal(value) {
-    const mod100 = value % 100;
-    if (mod100 >= 11 && mod100 <= 13) return `${value}th`;
-    const last = value % 10;
-    if (last === 1) return `${value}st`;
-    if (last === 2) return `${value}nd`;
-    if (last === 3) return `${value}rd`;
-    return `${value}th`;
-  }
 
   return (
     <main className="center">
@@ -74,7 +99,7 @@ export default function Profile() {
           <span>
             #{profile.rank} of {profile.ranked_lifters} lifters
           </span>
-          <span>Strength per kg, adjusted for height</span>
+          <span>Estimated one-rep max per kg of bodyweight</span>
         </div>
       ) : null}
       <button type="button" className="btn slim" onClick={() => navigate("/communities")}>
@@ -84,12 +109,27 @@ export default function Profile() {
         Edit profile
       </button>
       {showAccount ? (
-        <div className="card" style={{ textAlign: "left", marginTop: 16 }}>
+        <form className="card" style={{ textAlign: "left", marginTop: 16 }} onSubmit={saveAccount}>
           <p className="muted">{profile?.email}</p>
+          <label>
+            Username
+            <input value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} maxLength={32} pattern="[A-Za-z0-9_]+" />
+          </label>
+          <label>
+            Weight (kg)
+            <input value={bodyweight} onChange={(event) => setBodyweight(event.target.value)} type="number" min="20" max="400" step="0.1" required />
+          </label>
+          <label>
+            Height (cm)
+            <input value={height} onChange={(event) => setHeight(event.target.value)} type="number" min="50" max="250" step="0.1" required />
+          </label>
+          <button className="btn" type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </button>
           <button type="button" className="btn" onClick={logout}>
             Log out
           </button>
-        </div>
+        </form>
       ) : null}
       <section style={{ textAlign: "left", marginTop: 22 }}>
         <div className="section-head">
@@ -118,7 +158,7 @@ export default function Profile() {
       <section style={{ textAlign: "left", marginTop: 18 }}>
         <div className="section-head">
           <h2 className="section-label">Personal records</h2>
-          <span className="muted">Lift ÷ bodyweight × height</span>
+          <span className="muted">Best set by estimated max</span>
         </div>
         {(profile?.records || []).map((record) => (
           <div className="record" key={record.name}>

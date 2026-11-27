@@ -42,7 +42,7 @@ function Shell() {
           </header>
         )}
         <div className="screen">
-          <Outlet context={{ user }} />
+          <Outlet context={{ user, setUser }} />
         </div>
         {logging ? null : (
           <nav className="tabbar" aria-label="Primary">

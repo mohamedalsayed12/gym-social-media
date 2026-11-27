@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.rate_limit import limiter
-from app.core.security import verify_password
+from app.core.security import DUMMY_PASSWORD_HASH, verify_password
 from app.db.database import get_db
 from app.schemas.user import RefreshRequest, Token
 from app.services import auth_service, user_service
@@ -20,7 +20,8 @@ def login(
     db: Session = Depends(get_db),
 ):
     user = user_service.find_login_user(db, user_credentials.username)
-    if user is None or not verify_password(user_credentials.password, user.password):
+    password_hash = user.password if user is not None else DUMMY_PASSWORD_HASH
+    if user is None or not verify_password(user_credentials.password, password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",

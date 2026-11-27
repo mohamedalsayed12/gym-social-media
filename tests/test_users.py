@@ -14,6 +14,18 @@ def test_health(client):
     assert res.json() == {"status": "ok"}
 
 
+def test_request_id_is_echoed_only_when_it_is_safe(client):
+    echoed = client.get("/health", headers={"X-Request-ID": "trace-1_OK"})
+    assert echoed.headers["x-request-id"] == "trace-1_OK"
+
+    rejected = client.get("/health", headers={"X-Request-ID": "bad id\nX-Evil: 1"})
+    assert rejected.status_code == 200
+    request_id = rejected.headers["x-request-id"]
+    assert request_id != "bad id\nX-Evil: 1"
+    assert "\n" not in request_id
+    assert len(request_id) <= 64
+
+
 def test_create_user(client):
     res = client.post(
         f"{API}/users/",
@@ -55,6 +67,46 @@ def test_create_user_duplicate_email(client, test_user):
     )
     assert res.status_code == 409
     assert res.json()["detail"] == "Email is already registered"
+
+
+def test_usernames_are_unique_ignoring_case(client, test_user):
+    res = client.post(
+        f"{API}/users/",
+        json={
+            "email": "other@example.com",
+            "username": "Mohamed",
+            "password": "password123",
+            "bodyweight_kg": 70,
+            "height_cm": 175,
+        },
+    )
+    assert res.status_code == 409
+    login = client.post(
+        f"{API}/login",
+        data={"username": "Mohamed", "password": test_user["password"]},
+    )
+    assert login.status_code == 200
+
+
+def test_can_change_only_the_case_of_your_username(authorized_client, test_user):
+    renamed = authorized_client.patch(f"{API}/users/me", json={"username": "Mohamed"})
+    assert renamed.status_code == 200
+    assert renamed.json()["username"] == "Mohamed"
+    login = authorized_client.post(
+        f"{API}/login",
+        data={"username": "mohamed", "password": test_user["password"]},
+    )
+    assert login.status_code == 200
+
+
+def test_profile_fields_cannot_be_cleared(authorized_client, test_user):
+    for field in ("username", "bodyweight_kg", "height_cm"):
+        res = authorized_client.patch(f"{API}/users/me", json={field: None})
+        assert res.status_code == 422
+    me = authorized_client.get(f"{API}/users/me").json()
+    assert me["username"] == test_user["username"]
+    assert me["bodyweight_kg"] == test_user["bodyweight_kg"]
+    assert me["height_cm"] == test_user["height_cm"]
 
 
 def test_create_user_duplicate_username(client, test_user):

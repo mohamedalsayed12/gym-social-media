@@ -1,15 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
-
-function ordinal(value) {
-  const mod100 = value % 100;
-  if (mod100 >= 11 && mod100 <= 13) return `${value}th`;
-  const last = value % 10;
-  if (last === 1) return `${value}st`;
-  if (last === 2) return `${value}nd`;
-  if (last === 3) return `${value}rd`;
-  return `${value}th`;
-}
+import { ordinal } from "../format.js";
 
 export default function Communities() {
   const [rows, setRows] = useState([]);
@@ -57,10 +48,11 @@ export default function Communities() {
   async function toggle(community) {
     setError("");
     try {
+      const path = `/communities/${encodeURIComponent(community.slug)}/join`;
       if (community.joined) {
-        await api(`/communities/${community.slug}/join`, { method: "DELETE" });
+        await api(path, { method: "DELETE" });
       } else {
-        await api(`/communities/${community.slug}/join`, { method: "POST" });
+        await api(path, { method: "POST" });
       }
       await load();
     } catch (err) {

@@ -9,6 +9,14 @@ from app.schemas.community import CommunityCreate, CommunityOut
 from app.services.pr_service import overall_standings
 
 
+class CommunityNameInvalid(ValueError):
+    pass
+
+
+class CommunityExists(ValueError):
+    pass
+
+
 def slugify(name: str) -> str:
     cleaned = "".join(char.lower() if char.isalnum() else "-" for char in name.strip())
     while "--" in cleaned:
@@ -63,14 +71,14 @@ def community_out(db: Session, user: User, community: Community) -> CommunityOut
 def create_community(db: Session, user: User, data: CommunityCreate) -> Community:
     slug = slugify(data.name)
     if len(slug) < 2:
-        raise ValueError("Use a community name with letters or numbers")
+        raise CommunityNameInvalid("Use a community name with letters or numbers")
     community = Community(slug=slug, name=data.name.strip(), description=data.description.strip())
     db.add(community)
     try:
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise ValueError("That community already exists") from exc
+        raise CommunityExists("That community already exists") from exc
     db.add(Membership(user_id=user.id, community_id=community.id))
     db.commit()
     db.refresh(community)

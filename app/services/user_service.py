@@ -41,9 +41,8 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
 
 
 def find_login_user(db: Session, username_or_email: str) -> User | None:
-    return db.scalar(
-        select(User).where((User.email == username_or_email.lower()) | (User.username == username_or_email))
-    )
+    lowered = username_or_email.strip().lower()
+    return db.scalar(select(User).where((User.email == lowered) | (func.lower(User.username) == lowered)))
 
 
 def email_taken(db: Session, email: str) -> bool:
@@ -51,7 +50,7 @@ def email_taken(db: Session, email: str) -> bool:
 
 
 def username_taken(db: Session, username: str) -> bool:
-    return db.scalar(select(User.id).where(User.username == username)) is not None
+    return db.scalar(select(User.id).where(func.lower(User.username) == username.lower())) is not None
 
 
 def follow_user(db: Session, follower: User, target: User) -> bool:

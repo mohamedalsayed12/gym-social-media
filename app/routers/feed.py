@@ -21,6 +21,7 @@ def get_feed(
     limit: int = Query(default=20, ge=1, le=100),
     cursor: str | None = None,
     scope: str = Query(default="discover", pattern="^(discover|following|mine)$"),
+    prs_only: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -35,6 +36,7 @@ def get_feed(
             limit=limit,
             cursor=cursor,
             scope=scope,
+            prs_only=prs_only,
         )
     except feed_service.InvalidCursor as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

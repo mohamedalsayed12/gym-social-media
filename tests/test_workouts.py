@@ -304,3 +304,83 @@ def test_changing_bodyweight_updates_rank(client):
 def test_feed_pagination_rejects_bad_limit(authorized_client):
     assert authorized_client.get(f"{API}/feed/?limit=0").status_code == 422
     assert authorized_client.get(f"{API}/feed/?limit=101").status_code == 422
+
+
+def test_second_block_of_the_same_lift_uses_a_running_record(authorized_client):
+    payload = {
+        **WORKOUT,
+        "exercises": [
+            {"name": "Zercher squat", "muscle_group": "legs", "sets": [{"reps": 5, "weight": 100}]},
+            {"name": "Zercher squat", "muscle_group": "legs", "sets": [{"reps": 5, "weight": 90}]},
+        ],
+    }
+    created = authorized_client.post(f"{API}/workouts/", json=payload)
+    assert created.status_code == 201
+    blocks = created.json()["exercises"]
+    assert blocks[0]["sets"][0]["is_pr"] is True
+    assert blocks[1]["sets"][0]["is_pr"] is False
+
+
+def test_same_timestamp_workouts_share_one_record_ladder(authorized_client):
+    when = "2026-10-18T09:00:00Z"
+
+    def lift(weight):
+        return {
+            **WORKOUT,
+            "performed_at": when,
+            "exercises": [
+                {"name": "Zercher squat", "muscle_group": "legs", "sets": [{"reps": 3, "weight": weight}]}
+            ],
+        }
+
+    first = authorized_client.post(f"{API}/workouts/", json=lift(80))
+    second = authorized_client.post(f"{API}/workouts/", json=lift(100))
+    third = authorized_client.post(f"{API}/workouts/", json=lift(90))
+    assert first.status_code == second.status_code == third.status_code == 201
+    assert first.json()["exercises"][0]["sets"][0]["is_pr"] is True
+    assert second.json()["exercises"][0]["sets"][0]["is_pr"] is True
+    assert third.json()["exercises"][0]["sets"][0]["is_pr"] is False
+    refreshed = authorized_client.get(f"{API}/workouts/{first.json()['id']}")
+    assert refreshed.json()["exercises"][0]["sets"][0]["is_pr"] is True
+
+
+def test_feed_prs_only_skips_workouts_without_a_record(authorized_client):
+    heavy = {
+        **WORKOUT,
+        "performed_at": "2026-10-01T09:00:00Z",
+        "exercises": [{"name": "Squat", "muscle_group": "legs", "sets": [{"reps": 5, "weight": 100}]}],
+    }
+    light = {
+        **WORKOUT,
+        "performed_at": "2026-10-08T09:00:00Z",
+        "exercises": [{"name": "Squat", "muscle_group": "legs", "sets": [{"reps": 5, "weight": 80}]}],
+    }
+    first = authorized_client.post(f"{API}/workouts/", json=heavy)
+    second = authorized_client.post(f"{API}/workouts/", json=light)
+    assert first.status_code == second.status_code == 201
+    page = authorized_client.get(f"{API}/feed/?prs_only=true")
+    assert page.status_code == 200
+    ids = [item["id"] for item in page.json()["items"]]
+    assert first.json()["id"] in ids
+    assert second.json()["id"] not in ids
+
+
+def test_blank_exercise_name_is_rejected(authorized_client):
+    payload = {
+        **WORKOUT,
+        "exercises": [{"name": "   ", "muscle_group": "legs", "sets": [{"reps": 5, "weight": 40}]}],
+    }
+    assert authorized_client.post(f"{API}/workouts/", json=payload).status_code == 422
+
+
+def test_naive_performed_at_is_treated_as_utc():
+    from datetime import datetime
+
+    from app.schemas.workout import WorkoutCreate
+
+    workout = WorkoutCreate(
+        performed_at=datetime(2026, 10, 18, 9, 0),
+        exercises=[{"name": "Squat", "muscle_group": "legs", "sets": [{"reps": 5, "weight": 40}]}],
+    )
+    assert workout.performed_at.tzinfo is not None
+    assert workout.performed_at.utcoffset().total_seconds() == 0
