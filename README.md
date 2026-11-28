@@ -48,7 +48,7 @@ Routers stay thin. Services own the queries. The feed loads a page of workouts w
 
 ## Run locally
 
-These commands were run against PostgreSQL 16 and Python 3.12. CI uses Python 3.14.
+These commands were run against PostgreSQL 16 and Python 3.14, the version CI and the Docker image use.
 
 Create a database named in `.env` (the example uses `fastapi`) and a second one ending in `_test` for pytest (`fastapi_test`). Copy `.env.example` to `.env` and set `SECRET_KEY` to at least 32 characters (`openssl rand -hex 32`).
 
@@ -96,7 +96,7 @@ PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE fastapi_te
 
 All paths below are under `/api/v1`. Workout, feed, profile, and community routes require `Authorization: Bearer <access token>`.
 
-| Method | Path | |
+| Method | Path | What it does |
 | --- | --- | --- |
 | `POST` | `/users/` | Register. Body: `email`, `username`, `password`, `bodyweight_kg`, `height_cm` |
 | `POST` | `/login` | Form fields `username` (username or email) and `password`. Returns access and refresh tokens |

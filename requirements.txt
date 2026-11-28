@@ -13,3 +13,4 @@ slowapi==0.1.10
 SQLAlchemy==2.1.4
 uvicorn[standard]==0.54.0
 uvicorn-worker==0.4.0
+tzdata==2026.6
