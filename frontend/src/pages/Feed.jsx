@@ -10,10 +10,6 @@ const TABS = [
   { id: "prs", label: "PRs only" },
 ];
 
-function hasPr(workout) {
-  return workout.exercises.some((exercise) => exercise.sets.some((set) => set.is_pr));
-}
-
 export default function Feed() {
   const [tab, setTab] = useState("discover");
   const [workouts, setWorkouts] = useState([]);
@@ -22,13 +18,11 @@ export default function Feed() {
   const [cursor, setCursor] = useState(null);
 
   function fetchPage(after) {
-    const scope = tab === "following" ? "following" : "discover";
-    const query = new URLSearchParams({ scope, limit: "20" });
+    const query = new URLSearchParams({ limit: "20" });
+    if (tab === "following") query.set("scope", "following");
+    if (tab === "prs") query.set("prs_only", "true");
     if (after) query.set("cursor", after);
-    return api(`/feed/?${query}`).then((page) => {
-      const rows = tab === "prs" ? page.items.filter(hasPr) : page.items;
-      return { rows, next: page.next_cursor };
-    });
+    return api(`/feed/?${query}`).then((page) => ({ rows: page.items, next: page.next_cursor }));
   }
 
   useEffect(() => {

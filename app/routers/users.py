@@ -43,7 +43,7 @@ def update_me(
 ):
     if (
         body.username
-        and body.username != current_user.username
+        and body.username.lower() != current_user.username.lower()
         and user_service.username_taken(db, body.username)
     ):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken")

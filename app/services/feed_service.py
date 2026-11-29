@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.exercise import Exercise
 from app.models.follow import Follow
 from app.models.user import User
-from app.models.workout import Like, Workout, WorkoutExercise
+from app.models.workout import Like, Set, Workout, WorkoutExercise
 from app.schemas.workout import ExerciseOut, FeedPage, OwnerOut, SetOut, WorkoutOut
 from app.services.storage import get_storage
 
@@ -105,6 +105,7 @@ def list_feed(
     limit: int,
     cursor: str | None,
     scope: str = "discover",
+    prs_only: bool = False,
 ) -> FeedPage:
     followed = select(Follow.following_id).where(Follow.follower_id == viewer.id)
     if scope == "mine":
@@ -133,6 +134,13 @@ def list_feed(
         if muscle_group:
             matches = matches.where(Exercise.muscle_group == muscle_group)
         statement = statement.where(exists(matches))
+    if prs_only:
+        record_sets = (
+            select(Set.id)
+            .join(WorkoutExercise, Set.workout_exercise_id == WorkoutExercise.id)
+            .where(WorkoutExercise.workout_id == Workout.id, Set.is_pr.is_(True))
+        )
+        statement = statement.where(exists(record_sets))
     if performed_from is not None:
         statement = statement.where(Workout.performed_at >= performed_from)
     if performed_to is not None:

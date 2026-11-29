@@ -26,8 +26,10 @@ def create_community(
 ):
     try:
         community = community_service.create_community(db, current_user, body)
-    except ValueError as exc:
+    except community_service.CommunityExists as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except community_service.CommunityNameInvalid as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return community_service.community_out(db, current_user, community)
 
 
@@ -54,6 +56,8 @@ def leave_community(
     current_user: User = Depends(get_current_user),
 ):
     community = community_service.get_community(db, slug)
-    if community is None or not community_service.leave_community(db, current_user, community):
+    if community is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Community not found")
+    if not community_service.leave_community(db, current_user, community):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="You are not in this community")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

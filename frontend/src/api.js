@@ -1,3 +1,5 @@
+import { singleFlight } from "./singleFlight.js";
+
 export const TOKEN_KEY = "gym-social-token";
 export const REFRESH_KEY = "gym-social-refresh";
 
@@ -12,19 +14,6 @@ export const API_URL = `${API_ORIGIN}/api/v1`;
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
-}
-
-export function userIdFromToken(token = getToken()) {
-  if (!token) return null;
-  try {
-    const segment = token.split(".")[1];
-    const json = atob(segment.replace(/-/g, "+").replace(/_/g, "/"));
-    const payload = JSON.parse(json);
-    const id = Number(payload.sub ?? payload.user_id);
-    return Number.isFinite(id) ? id : null;
-  } catch {
-    return null;
-  }
 }
 
 export function saveSession(token) {
@@ -62,20 +51,23 @@ function errorMessage(body) {
   return "Something went wrong";
 }
 
-async function refreshSession() {
+const refreshSession = singleFlight(async () => {
   const refreshToken = localStorage.getItem(REFRESH_KEY);
   if (!refreshToken) return false;
-  const response = await fetch(`${API_URL}/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-    credentials: "omit",
-  });
-  if (!response.ok) return false;
-  const token = await response.json();
-  saveSession(token);
-  return true;
-}
+  try {
+    const response = await fetch(`${API_URL}/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      credentials: "omit",
+    });
+    if (!response.ok) return false;
+    saveSession(await response.json());
+    return true;
+  } catch {
+    return false;
+  }
+});
 
 function redirectToLogin() {
   clearSession();
@@ -85,16 +77,17 @@ function redirectToLogin() {
 }
 
 export async function api(path, options = {}) {
-  const { method = "GET", json, form, auth = true, retried = false } = options;
+  const { method = "GET", json, form, body: rawBody, auth = true, retried = false } = options;
   const headers = {};
   let body;
   if (json !== undefined) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(json);
-  }
-  if (form) {
+  } else if (form) {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     body = new URLSearchParams(form);
+  } else if (rawBody) {
+    body = rawBody;
   }
   if (auth) {
     const token = getToken();
@@ -121,26 +114,22 @@ export async function api(path, options = {}) {
   if (response.status === 204) return null;
 
   const text = await response.text();
-  const payload = text ? JSON.parse(text) : null;
+  let payload = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      const error = new Error(response.ok ? "The server returned an unreadable response" : "Something went wrong");
+      error.status = response.status;
+      throw error;
+    }
+  }
   if (!response.ok) {
     const error = new Error(errorMessage(payload));
     error.status = response.status;
     throw error;
   }
   return payload;
-}
-
-export function formatWeight(weight) {
-  const value = Number(weight);
-  if (!Number.isFinite(value)) return "0";
-  return Number.isInteger(value) ? String(value) : String(value);
-}
-
-export function workoutTitle(workout) {
-  const names = (workout.exercises || []).map((exercise) => exercise.name).filter(Boolean);
-  if (names.length === 0) return "Workout";
-  if (names.length === 1) return names[0];
-  return `${names[0]} + ${names.length - 1} more`;
 }
 
 export function mediaUrl(path) {
@@ -150,25 +139,9 @@ export function mediaUrl(path) {
 }
 
 export async function uploadWorkoutPhoto(workoutId, file) {
-  const headers = {};
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   const body = new FormData();
   body.append("file", file);
-  const response = await fetch(`${API_URL}/workouts/${workoutId}/photo`, {
-    method: "POST",
-    headers,
-    body,
-    credentials: "omit",
-  });
-  const text = await response.text();
-  const payload = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    const error = new Error(errorMessage(payload));
-    error.status = response.status;
-    throw error;
-  }
-  return payload;
+  return api(`/workouts/${workoutId}/photo`, { method: "POST", body });
 }
 
 export function localInputValue(value) {

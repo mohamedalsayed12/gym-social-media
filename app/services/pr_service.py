@@ -79,18 +79,15 @@ def recompute_prs(db: Session, owner_id: int, exercise_ids: set[int]) -> None:
     became_pr: list[int] = []
     lost_pr: list[int] = []
     for _, history in groupby(rows, key=lambda row: row[0]):
+        # Walk every set in time order. Grouping a whole timestamp together let a lighter
+        # set logged in the same minute, or a second block of the same exercise, stay flagged.
         best_before: float | None = None
-        for _, same_time in groupby(history, key=lambda row: row[1]):
-            same_time = list(same_time)
-            for _, block in groupby(same_time, key=lambda row: row[2]):
-                block = list(block)
-                winners = set(personal_record_indexes([row[4] for row in block], best_before))
-                for index, row in enumerate(block):
-                    flag = index in winners
-                    if flag != row[5]:
-                        (became_pr if flag else lost_pr).append(row[3])
-            heaviest = max(row[4] for row in same_time)
-            best_before = heaviest if best_before is None else max(best_before, heaviest)
+        for row in history:
+            flag = is_personal_record(row[4], best_before)
+            if flag != row[5]:
+                (became_pr if flag else lost_pr).append(row[3])
+            if flag:
+                best_before = row[4]
 
     if became_pr:
         db.execute(update(Set).where(Set.id.in_(became_pr)).values(is_pr=True))

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class UserCreate(BaseModel):
@@ -13,6 +13,19 @@ class UserUpdate(BaseModel):
     username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{3,32}$")
     bodyweight_kg: float | None = Field(default=None, ge=20, le=400)
     height_cm: float | None = Field(default=None, ge=50, le=250)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_nulls(cls, data):
+        if isinstance(data, dict):
+            cleared = [
+                name
+                for name in ("username", "bodyweight_kg", "height_cm")
+                if name in data and data[name] is None
+            ]
+            if cleared:
+                raise ValueError("cannot be cleared: " + ", ".join(cleared))
+        return data
 
 
 class UserPublic(BaseModel):

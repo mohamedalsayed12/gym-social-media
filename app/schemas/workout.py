@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 Visibility = Literal["public", "followers", "private"]
 MuscleGroup = Literal["chest", "back", "shoulders", "arms", "legs", "core", "full_body"]
@@ -56,6 +56,20 @@ class ExerciseIn(BaseModel):
     muscle_group: MuscleGroupIn
     sets: list[SetIn] = Field(min_length=1, max_length=100)
 
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Exercise name is required")
+        return cleaned
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
 
 class WorkoutCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
@@ -63,12 +77,24 @@ class WorkoutCreate(BaseModel):
     visibility: Visibility = "public"
     exercises: list[ExerciseIn] = Field(min_length=1, max_length=50)
 
+    @field_validator("performed_at")
+    @classmethod
+    def performed_at_utc(cls, value: datetime) -> datetime:
+        return _as_utc(value)
+
 
 class WorkoutUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     performed_at: datetime | None = None
     visibility: Visibility | None = None
     exercises: list[ExerciseIn] | None = Field(default=None, max_length=50)
+
+    @field_validator("performed_at")
+    @classmethod
+    def performed_at_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return _as_utc(value)
 
 
 class SetOut(BaseModel):

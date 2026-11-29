@@ -1,97 +1,116 @@
 # Gym Social
 
-A social workout log. Lifters record sessions set by set, follow each other, like workouts, and see where their lifts rank against other lifters and inside communities.
+A social workout log. You record a session set by set, follow other lifters, like their workouts, and see where a lift ranks by estimated one-rep max per kilogram of bodyweight.
 
-![LIFTLOG screens](frontend/liftlog-preview.png)
+The API is FastAPI and PostgreSQL. The UI is a small React app: a home feed, a session logger, a profile, and communities.
 
-**Stack:** FastAPI, SQLAlchemy 2, PostgreSQL, Alembic, React (Vite), Docker, GitHub Actions, S3.
+![Gym Social mobile screens](frontend/liftlog-preview.png)
 
-## Features
+The login and register screens use the wordmark LIFTLOG. The rest of the app says Gym Social.
 
-- Workouts with exercises and sets, visible to `public`, `followers`, or `private`
-- Personal records flagged automatically, including when an older workout is edited or deleted
-- Feed with following/discover scopes, exercise and muscle-group filters, and cursor pagination
-- Strength rankings by estimated one-rep max per kilogram of bodyweight, overall and per community
-- Profile with weekly volume by muscle group, PRs this month, and best lifts
-- JWT auth with refresh token rotation, logout, and login rate limiting
-- Workout photos on local disk in development and S3 in production
+## Stack
 
-## Design decisions
+- Python, FastAPI, SQLAlchemy 2, PostgreSQL, Alembic
+- JWT access tokens and rotating refresh tokens (`pwdlib` / Argon2)
+- React 19, React Router, Vite
+- pytest, Ruff, GitHub Actions
+- Docker Compose, gunicorn, optional S3 for photos and Redis for the rate limiter
 
-**PRs are stored, not recalculated on read.** Flagging a set as a PR means comparing it with the lifter's whole history. Doing that on every feed request cost one query per exercise per workout, which grew with every page. Now `is_pr` is written when a workout is saved, and replayed for the touched exercises when one is edited or deleted. A feed page is a fixed number of queries whatever its size, and `test_feed_query_count_does_not_grow_with_page_size` keeps it that way.
+## What you can do
 
-**Rankings run in Postgres.** Each lifter's best estimated max, percentiles and ranks come from window functions (`rank()`, `count() OVER`) in one query, rather than loading every lifter into Python.
-
-**Estimated one-rep max, not heaviest weight.** Ranking on the heaviest set meant 1 × 100 kg beat 10 × 95 kg. Sets are scored with the Epley formula (`weight × (1 + reps / 30)`) and divided by bodyweight.
-
-**Cursor pagination.** The feed pages on `(performed_at, id)` instead of `OFFSET`, so new posts don't shift pages and deep pages are as cheap as the first.
-
-**Database constraints instead of check-then-insert.** Likes, follows and community joins use `INSERT ... ON CONFLICT DO NOTHING`. Two taps at the same time used to race and return a 500; now one wins and the other gets a 409. There is a threaded test for this.
-
-**Exercise catalogue.** Exercises were global and the first person to type a name set its muscle group for everyone. Common lifts now come from a seeded catalogue with fixed muscle groups, and anything else becomes the lifter's own custom exercise.
-
-**Refresh tokens are single use.** Each refresh issues a new pair and revokes the old token. If a revoked token is used again, it was copied, so all of that user's sessions are revoked.
-
-**Stateless containers.** Photos go to S3 when `S3_BUCKET` is set, the rate limiter can share state through Redis, and migrations run as a separate one-off step, so the API can run as several replicas.
+- Register with email, username, password, bodyweight, and height. Usernames are unique ignoring case, and you can sign in with either the username or the email.
+- Log a workout with exercises and sets. Visibility is `public`, `followers`, or `private`. Only the owner can edit or delete it. Anyone else gets 404 for a private workout, and for a followers-only workout unless they follow the owner.
+- Personal records are stored on the set when the workout is saved. A set is a record when its weight beats every earlier set of that exercise, in order of time. Editing or deleting a workout replays that history.
+- Like a workout. A second like returns 409 instead of creating a duplicate.
+- Attach one JPEG, PNG, or WebP photo, up to 5 MB. The file type is taken from the bytes, not the browser's content type. Local files are served from a signed URL that expires. With `S3_BUCKET` set, the API stores the file in a private bucket and returns a presigned link.
+- Open a feed with `discover`, `following`, or `mine`, filter by exercise, muscle group, and date, and page with a cursor. `prs_only=true` returns only workouts that contain a personal record.
+- Read a profile: workouts logged, who you follow, volume and session share by muscle group for the current week in your time zone, records this month, and your best sets with a rank.
+- Create, join, and leave communities. A community rank only counts that community's members.
+- Rankings use the Epley estimate (`weight × (1 + reps / 30)`, and a single is left as the weight lifted) divided by bodyweight. Other lifters contribute only their public workouts. Your own private workouts still count on your profile. Height is stored and shown. It is not part of the formula.
 
 ## Layout
 
 ```
 app/
-  core/        settings, auth tokens, logging, rate limiting
+  core/        settings, tokens, logging, rate limit
   db/          engine and session
   models/      tables
   schemas/     request and response models
-  routers/     HTTP routes, kept thin
-  services/    queries and business logic
+  routers/     HTTP routes
+  services/    queries and the rules above
 alembic/       migrations
 frontend/      React app
-deploy/        nginx and systemd config for the VPS
+deploy/        nginx and systemd files used by the VPS deploy
 tests/
 ```
 
+Routers stay thin. Services own the queries. The feed loads a page of workouts with `selectinload`, then two queries for like counts, so the query count does not grow with the page size.
+
 ## Run locally
 
-Copy `.env.example` to `.env`, set `SECRET_KEY` (`openssl rand -hex 32`), and point it at Postgres.
+These commands were run against PostgreSQL 16 and Python 3.14, the version CI and the Docker image use.
+
+Create a database named in `.env` (the example uses `fastapi`) and a second one ending in `_test` for pytest (`fastapi_test`). Copy `.env.example` to `.env` and set `SECRET_KEY` to at least 32 characters (`openssl rand -hex 32`).
 
 ```bash
-docker compose -f docker-compose.dev.yaml up --build
-```
-
-Or, with Postgres already running:
-
-```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements-dev.txt
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API lives under `/api/v1`. Interactive docs are at http://localhost:8000/api/v1/docs and `GET /health` returns `{"status": "ok"}`.
+The API is under `/api/v1`. Interactive docs are at http://127.0.0.1:8000/api/v1/docs. `GET /health` returns `{"status": "ok"}`.
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173. In development the app calls `http://127.0.0.1:8000`. For a production build served by the API itself, leave `VITE_API_URL` empty so requests stay on the same origin. If you set it, set the origin only (`https://example.com`), not a path. The API prefix `/api/v1` is added in code.
+
+`docker compose -f docker-compose.dev.yaml up --build` starts Postgres and the API. The compose file supplies a dev-only `SECRET_KEY`. Run the frontend on the host with `npm run dev`.
+
+## Tests
+
+```bash
+python -m ruff check app tests alembic/env.py
+python -m ruff format --check app tests alembic/env.py
+python -m pytest
+```
+
+```bash
+cd frontend
+npm test
+npm run build
+```
+
+Backend tests need Postgres and a database name ending in `_test`. They run the real migrations once, then roll each test back. Set `SECRET_KEY` (32 characters or more) and the `DATABASE_*` variables, or `TEST_DATABASE_URL`.
+
+```bash
+PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE fastapi_test"
+```
 
 ## API
 
-| Method | Path | |
+All paths below are under `/api/v1`. Workout, feed, profile, and community routes require `Authorization: Bearer <access token>`.
+
+| Method | Path | What it does |
 | --- | --- | --- |
-| `POST` | `/users/` | Register with `email`, `username`, `password`, `bodyweight_kg`, `height_cm` |
-| `POST` | `/login` | Form fields `username` (or email) and `password`; returns access and refresh tokens |
-| `POST` | `/refresh` | `{"refresh_token": ...}`; returns a new pair, the old token stops working |
-| `POST` | `/logout` | `{"refresh_token": ...}` |
-| `GET`, `PATCH` | `/users/me` | Read or update username, bodyweight, height |
-| `GET` | `/users/me/profile?tz=Europe/London` | Weekly volume, records, rankings |
+| `POST` | `/users/` | Register. Body: `email`, `username`, `password`, `bodyweight_kg`, `height_cm` |
+| `POST` | `/login` | Form fields `username` (username or email) and `password`. Returns access and refresh tokens |
+| `POST` | `/refresh` | `{"refresh_token": "..."}`. Returns a new pair. The old refresh token stops working |
+| `POST` | `/logout` | `{"refresh_token": "..."}`. Revokes that refresh token |
+| `GET`, `PATCH` | `/users/me` | Read or update `username`, `bodyweight_kg`, `height_cm`. Those fields cannot be set to null |
+| `GET` | `/users/me/profile?tz=Europe/London` | Weekly volume, records, rankings. `tz` is an IANA time zone |
+| `GET` | `/users/{id}` | Public profile: `id` and `username` only |
 | `POST`, `DELETE` | `/users/{id}/follow` | |
-| `POST` | `/workouts/` | Create a workout (body below) |
-| `GET`, `PATCH`, `DELETE` | `/workouts/{id}` | |
-| `POST` | `/workouts/{id}/photo` | JPEG, PNG or WebP, up to 5 MB |
+| `POST` | `/workouts/` | Create a workout |
+| `GET`, `PATCH`, `DELETE` | `/workouts/{id}` | `PATCH` and `DELETE` are owner-only |
+| `POST` | `/workouts/{id}/photo` | One JPEG, PNG, or WebP, up to 5 MB |
 | `POST`, `DELETE` | `/workouts/{id}/like` | |
-| `GET` | `/feed/` | `scope`, `exercise`, `muscle_group`, `performed_from`, `performed_to`, `limit`, `cursor` |
+| `GET` | `/feed/` | `scope` (`discover`, `following`, `mine`), `exercise`, `muscle_group`, `performed_from`, `performed_to`, `limit`, `cursor`, `prs_only` |
 | `GET`, `POST` | `/communities/` | |
 | `POST`, `DELETE` | `/communities/{slug}/join` | |
 
@@ -106,30 +125,34 @@ Open http://localhost:5173.
 }
 ```
 
-`muscle_group` is one of `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body`. Common names like `quads` or `lats` are mapped for you.
+`muscle_group` is one of `chest`, `back`, `shoulders`, `arms`, `legs`, `core`, `full_body`. Names such as `quads` or `lats` are mapped to those. A catalogue lift such as `Bench press` keeps the catalogue muscle group. Any other name becomes that lifter's own exercise.
 
-The feed returns `{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last one.
+A timestamp with no offset is treated as UTC.
+
+The feed returns `{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` back as `cursor`. It is `null` on the last page.
+
+`GET /media/{file}` serves a local photo only when `exp` and `sig` match the link the API issued. The link expires after `S3_URL_EXPIRE_SECONDS` (one hour by default).
 
 ## Deploy
 
-**Heroku:** the app `liftlog-gym` uses the Node.js buildpack and then the Python buildpack. Heroku Postgres sets `DATABASE_URL` (remote connections use `sslmode=require`). Each release runs `alembic upgrade head` before the web dyno starts, and the web process serves the API plus the built frontend. GitHub Actions runs the tests and `alembic upgrade head` on every push, then the `deploy_heroku` job pushes `main` to Heroku. That job needs the secret `HEROKU_API_KEY` (`heroku auth:token`) and the variable `HEROKU_APP_NAME` (`liftlog-gym`). The app also needs `SECRET_KEY` of at least 32 characters.
+GitHub Actions (`.github/workflows/build-deploy.yml`) runs Ruff, migrations, pytest, the frontend tests, and the frontend build on every push and pull request.
 
-**Docker:** `docker compose -f docker-compose.prod.yaml up -d` starts Postgres, Redis, a one-off migration job, then the API. Set `DATABASE_PASSWORD`, `SECRET_KEY`, `CORS_ORIGINS`, and `S3_BUCKET` to store photos in S3. The container runs as a non-root user with gunicorn managing uvicorn workers (`WEB_CONCURRENCY`).
+- **Heroku.** `Procfile` runs `alembic upgrade head` on release, then gunicorn. The workflow's `deploy_heroku` job runs on `main` when `HEROKU_API_KEY` and `HEROKU_APP_NAME` are set. The app needs `SECRET_KEY` of at least 32 characters. Heroku Postgres sets `DATABASE_URL`.
+- **Docker.** `docker compose -f docker-compose.prod.yaml up -d` starts Postgres, Redis, a one-off migration, and the API. Set `DATABASE_PASSWORD`, `SECRET_KEY`, and `CORS_ORIGINS`. Set `S3_BUCKET` to store photos in S3. The image runs as a non-root user.
+- **VPS.** When `DEPLOY_ENABLED` is `true`, a push to `main` that passes CI runs `deploy/deploy.sh` over SSH. That script needs `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, and `DEPLOY_USER`.
 
-**VPS:** every push to `main` that passes CI deploys automatically. The `deploy` job SSHes into the server and runs `deploy/deploy.sh`, which pulls `main`, installs dependencies, updates the systemd unit and nginx config, restarts (migrations run first via `deploy/gunicorn.service`), and fails the job if `/health` doesn't come back. One-off setup:
+## Notes on the design
 
-1. Make a deploy key on your computer: `ssh-keygen -t ed25519 -f gym-social-deploy -N ""`, and add `gym-social-deploy.pub` to `~/.ssh/authorized_keys` on the server.
-2. Get the server's host key: `ssh-keyscan <server-ip>`.
-3. In GitHub → Settings → Secrets and variables → Actions, add secrets `DEPLOY_SSH_KEY` (contents of `gym-social-deploy`), `DEPLOY_KNOWN_HOSTS` (the ssh-keyscan output), `DEPLOY_HOST` (the server's IP or hostname), `DEPLOY_USER` (the SSH user; a non-root user with sudo rights for the deploy script is safer than `root`), and the variable `DEPLOY_ENABLED` = `true`.
+**Records are written, not recomputed on read.** Flagging a record means looking at the lifter's history for that exercise. Doing that on every feed read was one query per exercise per workout. `is_pr` is written on save, and the touched exercises are replayed when a workout is edited or deleted.
 
-The script can also be run by hand on the server: `sudo bash deploy/deploy.sh`.
+**A record is the heaviest weight so far, in time order.** Rankings are a different number: estimated one-rep max per kilogram of bodyweight, so `10 × 100 kg` can outrank `1 × 120 kg`. A single is not inflated by the Epley formula.
 
-## Tests
+**Rankings stay in Postgres.** Each lifter's best estimate, then `rank()` and a percentile, are window functions. Community ranks use the same query limited to members.
 
-```bash
-python -m ruff check app tests
-python -m ruff format --check app tests
-python -m pytest
-```
+**The feed uses a cursor.** Pages are ordered by `(performed_at, id)` rather than `OFFSET`.
 
-Tests need Postgres and use a database ending in `_test`. The schema is built by running the real migrations, and each test runs in a transaction that is rolled back, so tests are isolated without rebuilding the schema. CI also checks that migrations upgrade, downgrade and match the models (`alembic check`).
+**Likes, follows, and joins don't check-then-insert.** They use `INSERT ... ON CONFLICT DO NOTHING`, so two requests at once don't produce a 500.
+
+**Catalogue exercises are shared and fixed.** A custom exercise belongs to one lifter, so one person's muscle group doesn't rewrite everyone else's.
+
+**Refresh tokens are single use.** Refreshing issues a new pair and revokes the old token. Presenting a revoked token again revokes every session for that user. The browser shares one refresh request across concurrent 401s, so a few expired calls don't look like a stolen token. The access token is stateless and stays valid until it expires (30 minutes by default). Logout revokes the refresh token.

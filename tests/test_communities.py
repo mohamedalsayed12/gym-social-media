@@ -81,6 +81,67 @@ def test_each_community_ranks_only_its_members(client):
     assert _community(client, light, "powerlifting")["ranked_lifters"] == 1
 
 
+def test_punctuation_only_community_name_is_rejected(authorized_client):
+    res = authorized_client.post(f"{API}/communities/", json={"name": "!!"})
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Use a community name with letters or numbers"
+
+
+def test_leaving_a_community_you_have_not_joined(authorized_client):
+    missing = authorized_client.delete(f"{API}/communities/no-such-group/join")
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Community not found"
+    not_member = authorized_client.delete(f"{API}/communities/powerlifting/join")
+    assert not_member.status_code == 404
+    assert not_member.json()["detail"] == "You are not in this community"
+
+
+def test_workout_photo_link_is_signed(client, authorized_client):
+    created = authorized_client.post(f"{API}/workouts/", json=WORKOUT)
+    uploaded = authorized_client.post(
+        f"{API}/workouts/{created.json()['id']}/photo",
+        files={"file": ("lift.png", PNG, "image/png")},
+    )
+    photo_url = uploaded.json()["photo_url"]
+    assert photo_url.startswith("/media/")
+    assert "sig=" in photo_url
+    assert client.get(photo_url).status_code == 200
+    bare = photo_url.split("?", 1)[0]
+    assert client.get(bare).status_code == 404
+    assert client.get(photo_url + "nope").status_code == 404
+    assert client.get("/media/not-a-real-photo.png").status_code == 404
+
+
+def test_expired_photo_signature_is_rejected():
+    import time
+
+    from app.services.storage import LocalStorage, get_storage
+
+    storage = get_storage()
+    assert isinstance(storage, LocalStorage)
+    key = "ab" * 16 + ".png"
+    expires = int(time.time()) - 5
+    assert storage.valid_signature(key, expires, storage.signature(key, expires)) is False
+
+
+def test_local_photo_names_cannot_escape_the_upload_directory():
+    import pytest
+    from app.services.storage import get_storage
+
+    storage = get_storage()
+    assert storage.path_for("../.env") is None
+    assert storage.path_for("ab" * 16 + ".png") is None
+    assert storage.valid_signature("../.env", 10**12, "not-a-signature") is False
+    with pytest.raises(ValueError):
+        storage.save("../.env", b"nope", "text/plain")
+    storage.delete("../.env")
+    key = "cd" * 16 + ".png"
+    storage.save(key, PNG, "image/png")
+    assert storage.path_for(key) is not None
+    storage.delete(key)
+    assert storage.path_for(key) is None
+
+
 def test_workout_photo_is_served(authorized_client):
     created = authorized_client.post(f"{API}/workouts/", json=WORKOUT)
     assert created.status_code == 201

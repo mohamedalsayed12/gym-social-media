@@ -4,7 +4,6 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -35,9 +34,21 @@ app.add_middleware(
 for router in (auth.router, users.router, workouts.router, feed.router, communities.router):
     app.include_router(router, prefix=API_PREFIX)
 
-storage = get_storage()
-if isinstance(storage, LocalStorage):
-    app.mount("/media", StaticFiles(directory=storage.directory), name="media")
+
+@app.get("/media/{filename}", include_in_schema=False)
+def media_file(filename: str, exp: int | None = None, sig: str | None = None):
+    storage = get_storage()
+    if (
+        not isinstance(storage, LocalStorage)
+        or exp is None
+        or not sig
+        or not storage.valid_signature(filename, exp, sig)
+    ):
+        raise HTTPException(status_code=404)
+    path = storage.path_for(filename)
+    if path is None:
+        raise HTTPException(status_code=404)
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=60"})
 
 
 @app.exception_handler(Exception)

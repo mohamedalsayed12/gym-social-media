@@ -13,6 +13,8 @@ from app.models.user import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/login")
 password_hasher = PasswordHash.recommended()
+# Verified when the account does not exist, so missing users don't answer faster.
+DUMMY_PASSWORD_HASH = password_hasher.hash("dummy-password-not-used-for-login")
 
 
 def hash_password(password: str) -> str:

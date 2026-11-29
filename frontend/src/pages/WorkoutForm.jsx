@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, localInputValue, toIso, uploadWorkoutPhoto } from "../api.js";
+import { api, getToken, localInputValue, toIso, uploadWorkoutPhoto } from "../api.js";
 import { formatClock, formatKg } from "../format.js";
+import { userIdFromToken } from "../token.js";
 
 const MUSCLE_GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core", "full_body"];
 
@@ -25,7 +26,8 @@ function bestLine(exercise) {
 export default function WorkoutForm() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const editing = Boolean(id);
+  const [savedId, setSavedId] = useState(null);
+  const workoutId = id || savedId;
   const [name, setName] = useState("");
   const [visibility, setVisibility] = useState("public");
   const [performedAt, setPerformedAt] = useState(localInputValue());
@@ -46,27 +48,42 @@ export default function WorkoutForm() {
   useEffect(() => {
     if (!id) return;
     let active = true;
-    api(`/workouts/${id}`).then((workout) => {
-      if (!active) return;
-      setName(workout.notes || "");
-      setVisibility(workout.visibility);
-      setPerformedAt(localInputValue(new Date(workout.performed_at)));
-      setExercises(
-        workout.exercises.map((exercise) => ({
-          name: exercise.name,
-          muscle_group: exercise.muscle_group,
-          sets: exercise.sets.map((set) => ({
-            reps: String(set.reps),
-            weight: String(set.weight),
-            done: true,
+    api(`/workouts/${id}`)
+      .then((workout) => {
+        if (!active) return;
+        const me = userIdFromToken(getToken());
+        if (me != null && workout.owner.id !== me) {
+          navigate(`/workouts/${workout.id}`, { replace: true });
+          return;
+        }
+        setName(workout.notes || "");
+        setVisibility(workout.visibility);
+        setPerformedAt(localInputValue(new Date(workout.performed_at)));
+        setExercises(
+          workout.exercises.map((exercise) => ({
+            name: exercise.name,
+            muscle_group: exercise.muscle_group,
+            sets: exercise.sets.map((set) => ({
+              reps: String(set.reps),
+              weight: String(set.weight),
+              done: true,
+            })),
           })),
-        })),
-      );
-    });
+        );
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      });
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, navigate]);
+
+  useEffect(() => {
+    return () => {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+    };
+  }, [photoUrl]);
 
   function updateExercise(index, patch) {
     setExercises((current) => current.map((exercise, exerciseIndex) => (exerciseIndex === index ? { ...exercise, ...patch } : exercise)));
@@ -120,10 +137,18 @@ export default function WorkoutForm() {
       exercises: cleaned,
     };
     try {
-      const saved = editing
-        ? await api(`/workouts/${id}`, { method: "PATCH", json: body })
+      const saved = workoutId
+        ? await api(`/workouts/${workoutId}`, { method: "PATCH", json: body })
         : await api("/workouts/", { method: "POST", json: body });
-      if (photo) await uploadWorkoutPhoto(saved.id, photo);
+      setSavedId(saved.id);
+      if (photo) {
+        try {
+          await uploadWorkoutPhoto(saved.id, photo);
+        } catch (err) {
+          setError(`Session saved, but the photo did not upload. ${err.message}`);
+          return;
+        }
+      }
       navigate(`/workouts/${saved.id}`);
     } catch (err) {
       setError(err.message);
@@ -245,7 +270,10 @@ export default function WorkoutForm() {
         onChange={(event) => {
           const file = event.target.files?.[0] || null;
           setPhoto(file);
-          setPhotoUrl(file ? URL.createObjectURL(file) : "");
+          setPhotoUrl((current) => {
+            if (current) URL.revokeObjectURL(current);
+            return file ? URL.createObjectURL(file) : "";
+          });
         }}
       />
       <button type="button" className="linkish" onClick={() => cameraRef.current?.click()}>
