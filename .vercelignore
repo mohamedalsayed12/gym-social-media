@@ -1,0 +1,15 @@
+.env
+*.env
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+uploads/
+tests/
+deploy/
+frontend/node_modules/
+docker-compose*.yaml
+Dockerfile

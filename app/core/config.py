@@ -1,9 +1,13 @@
+import os
 from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+# Vercel functions can only write to /tmp, so local photos go there (and do not
+# persist between instances). Set S3_BUCKET for durable photo storage.
+DEFAULT_UPLOAD_DIR = Path("/tmp/uploads") if os.getenv("VERCEL") else BASE_DIR / "uploads"
 
 
 class Settings(BaseSettings):
@@ -32,7 +36,7 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_storage_uri: str = "memory://"
 
-    upload_dir: Path = BASE_DIR / "uploads"
+    upload_dir: Path = DEFAULT_UPLOAD_DIR
     max_photo_bytes: int = 5 * 1024 * 1024
     s3_bucket: str | None = None
     s3_region: str | None = None
