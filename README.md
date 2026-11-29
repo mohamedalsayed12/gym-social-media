@@ -137,7 +137,7 @@ The feed returns `{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` ba
 
 GitHub Actions (`.github/workflows/build-deploy.yml`) runs Ruff, migrations, pytest, the frontend tests, and the frontend build on every push and pull request.
 
-- **Heroku.** `Procfile` runs `alembic upgrade head` on release, then gunicorn. The workflow's `deploy_heroku` job runs on `main` when `HEROKU_API_KEY` and `HEROKU_APP_NAME` are set. The app needs `SECRET_KEY` of at least 32 characters. Heroku Postgres sets `DATABASE_URL`.
+- **Vercel.** The app deploys through Vercel's GitHub integration: a push to `main` goes to production, and each pull request gets a preview URL. `vercel.json` uses the FastAPI preset with `index.py` as the entry point and runs `scripts/vercel-build.sh`, which builds the React app into `frontend/dist` and, on production deploys only, runs `alembic upgrade head`. Set `SECRET_KEY` (at least 32 characters) and `CORS_ORIGINS` in the Vercel project. A Neon Postgres database attached through the Vercel integration sets `DATABASE_URL`. Vercel functions can only write to `/tmp`, so without `S3_BUCKET` uploaded photos are temporary.
 - **Docker.** `docker compose -f docker-compose.prod.yaml up -d` starts Postgres, Redis, a one-off migration, and the API. Set `DATABASE_PASSWORD`, `SECRET_KEY`, and `CORS_ORIGINS`. Set `S3_BUCKET` to store photos in S3. The image runs as a non-root user.
 - **VPS.** When `DEPLOY_ENABLED` is `true`, a push to `main` that passes CI runs `deploy/deploy.sh` over SSH. That script needs `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, and `DEPLOY_USER`.
 
