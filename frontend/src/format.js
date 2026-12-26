@@ -7,7 +7,15 @@ export function workoutTitle(workout) {
   const named = workout.notes?.trim();
   if (named) return named;
   const group = workout.exercises[0]?.muscle_group || "workout";
-  return `${group} day`;
+  return `${muscleLabel(group)} day`;
+}
+
+export function muscleLabel(group) {
+  return group.replace("_", " ");
+}
+
+export function plural(count, noun) {
+  return `${count.toLocaleString("en-GB")} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function volumeKg(workout) {
@@ -20,27 +28,37 @@ export function volumeKg(workout) {
 export function formatKg(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "0";
-  return Math.round(number).toLocaleString("en-GB");
+  return number.toLocaleString("en-GB", { maximumFractionDigits: 2 });
 }
 
 export function relativeTime(iso) {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return `${Math.round(hours / 24)}d`;
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+export function formatSet(set) {
+  const weight = Number(set.weight);
+  return weight > 0 ? `${set.reps} × ${formatKg(weight)} kg` : plural(set.reps, "rep");
+}
+
+export function topSet(sets) {
+  return sets.reduce((top, set) => {
+    const heavier = Number(set.weight) - Number(top.weight);
+    return heavier > 0 || (heavier === 0 && set.reps > top.reps) ? set : top;
+  });
 }
 
 export function previewSets(workout) {
-  return workout.exercises
-    .flatMap((exercise) =>
-      exercise.sets.map((set) => ({
-        key: set.id,
-        label: exercise.name,
-        detail: `${set.reps} × ${formatKg(set.weight)}`,
-      })),
-    )
-    .slice(0, 3);
+  return workout.exercises.slice(0, 3).map((exercise) => ({
+    key: exercise.id,
+    label: exercise.name,
+    detail: formatSet(topSet(exercise.sets)),
+    isPr: exercise.sets.some((set) => set.is_pr),
+  }));
 }
 
 export function ordinal(value) {

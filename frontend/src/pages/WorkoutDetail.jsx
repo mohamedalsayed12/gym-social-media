@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import LikeButton from "../LikeButton.jsx";
 import { api, mediaUrl } from "../api.js";
-import { formatKg, initials, relativeTime, volumeKg, workoutTitle } from "../format.js";
+import { formatKg, formatSet, initials, muscleLabel, relativeTime, volumeKg, workoutTitle } from "../format.js";
 
 export default function WorkoutDetail() {
   const { id } = useParams();
@@ -35,7 +35,16 @@ export default function WorkoutDetail() {
     }
   }
 
-  if (error && !workout) return <p className="form-error">{error}</p>;
+  if (error && !workout) {
+    return (
+      <>
+        <p className="form-error" role="alert">
+          Couldn’t open this session. {error}
+        </p>
+        <Link to="/">Back to the feed</Link>
+      </>
+    );
+  }
   if (!workout) return <p className="muted">Loading session…</p>;
 
   const mine = user && workout.owner.id === user.id;
@@ -46,7 +55,7 @@ export default function WorkoutDetail() {
         <span className="avatar">{initials(workout.owner.username)}</span>
         <span>
           <strong>{workout.owner.username}</strong>
-          <span className="muted"> · {relativeTime(workout.performed_at)}</span>
+          <span className="muted">{relativeTime(workout.performed_at)}</span>
         </span>
       </div>
       <h1 className="session-title">{workoutTitle(workout)}</h1>
@@ -54,33 +63,38 @@ export default function WorkoutDetail() {
       <p className="muted">{formatKg(volumeKg(workout))} kg · {workout.visibility}</p>
       {workout.exercises.map((exercise) => (
         <section key={exercise.id}>
-          <h2>
-            {exercise.name} <span className="muted">{exercise.muscle_group}</span>
+          <h2 className="exercise-name">
+            {exercise.name} <span className="muted">{muscleLabel(exercise.muscle_group)}</span>
           </h2>
           {exercise.sets.map((set) => (
             <p className="set-line" key={set.id}>
               <span>
                 Set {set.set_number}
-                {set.is_pr ? " · PR" : ""}
+                {set.is_pr ? <span className="pr">PR</span> : null}
               </span>
-              <span>
-                {set.reps} × {formatKg(set.weight)} kg
-              </span>
+              <span>{formatSet(set)}</span>
             </p>
           ))}
         </section>
       ))}
-      <LikeButton workoutId={workout.id} likes={workout.likes} likedByMe={workout.liked_by_me} onChange={setWorkout} />
-      {mine ? (
-        <p>
-          <Link to={`/workouts/${workout.id}/edit`}>Edit</Link>
-          {" · "}
-          <button type="button" className="linkish" onClick={remove}>
-            Delete
-          </button>
+      <div className="actions" style={{ marginTop: 16 }}>
+        <LikeButton workoutId={workout.id} likes={workout.likes} likedByMe={workout.liked_by_me} onChange={setWorkout} />
+        {mine ? (
+          <>
+            <button type="button" className="btn slim" onClick={() => navigate(`/workouts/${workout.id}/edit`)}>
+              Edit
+            </button>
+            <button type="button" className="btn slim danger" onClick={remove}>
+              Delete
+            </button>
+          </>
+        ) : null}
+      </div>
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
         </p>
       ) : null}
-      {error ? <p className="form-error">{error}</p> : null}
     </article>
   );
 }
