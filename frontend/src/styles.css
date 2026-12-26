@@ -374,6 +374,7 @@ select {
 }
 
 .btn:disabled,
+.icon-btn:disabled,
 .finish:disabled {
   opacity: 0.6;
   cursor: default;
