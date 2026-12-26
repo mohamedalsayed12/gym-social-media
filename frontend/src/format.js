@@ -46,7 +46,10 @@ export function formatSet(set) {
 }
 
 export function topSet(sets) {
-  return sets.reduce((top, set) => (Number(set.weight) > Number(top.weight) ? set : top));
+  return sets.reduce((top, set) => {
+    const heavier = Number(set.weight) - Number(top.weight);
+    return heavier > 0 || (heavier === 0 && set.reps > top.reps) ? set : top;
+  });
 }
 
 export function previewSets(workout) {

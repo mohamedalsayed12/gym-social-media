@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/singleFlight.test.js src/token.test.js"
+    "test": "node --test src/singleFlight.test.js src/token.test.js src/format.test.js"
   },
   "dependencies": {
     "react": "^19.2.0",
