@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, getToken, localInputValue, toIso, uploadWorkoutPhoto } from "../api.js";
-import { formatClock, formatKg } from "../format.js";
+import { formatClock, formatSet, muscleLabel, topSet } from "../format.js";
 import { userIdFromToken } from "../token.js";
 
 const MUSCLE_GROUPS = ["chest", "back", "shoulders", "arms", "legs", "core", "full_body"];
@@ -19,8 +19,7 @@ function bestLine(exercise) {
     .map((set) => ({ weight: Number(set.weight), reps: Number(set.reps) }))
     .filter((set) => Number.isFinite(set.weight) && set.weight >= 0 && Number.isInteger(set.reps) && set.reps > 0);
   if (sets.length === 0) return "No sets logged yet";
-  const best = sets.reduce((top, set) => (set.weight > top.weight ? set : top));
-  return `Best: ${formatKg(best.weight)} kg × ${best.reps}`;
+  return `Best: ${formatSet(topSet(sets))}`;
 }
 
 export default function WorkoutForm() {
@@ -34,6 +33,7 @@ export default function WorkoutForm() {
   const [exercises, setExercises] = useState([emptyExercise()]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [photo, setPhoto] = useState(null);
   const [photoUrl, setPhotoUrl] = useState("");
@@ -101,6 +101,11 @@ export default function WorkoutForm() {
     );
   }
 
+  function close() {
+    if (dirty && !window.confirm(id ? "Discard your changes?" : "Discard this workout?")) return;
+    navigate("/");
+  }
+
   async function finish() {
     const cleaned = exercises
       .map((exercise) => ({
@@ -141,6 +146,7 @@ export default function WorkoutForm() {
         ? await api(`/workouts/${workoutId}`, { method: "PATCH", json: body })
         : await api("/workouts/", { method: "POST", json: body });
       setSavedId(saved.id);
+      setDirty(false);
       if (photo) {
         try {
           await uploadWorkoutPhoto(saved.id, photo);
@@ -158,18 +164,31 @@ export default function WorkoutForm() {
   }
 
   return (
-    <main>
-      <div className="logger-top">
-        <button type="button" className="icon-btn" onClick={() => navigate("/")} aria-label="Close">
-          ×
-        </button>
-        <div className="elapsed">
-          <span>Elapsed</span>
-          <strong>{formatClock(elapsed)}</strong>
+    <main onChange={() => setDirty(true)}>
+      <div className="logger-head">
+        <div className="logger-top">
+          <button type="button" className="icon-btn" onClick={close} aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+            </svg>
+          </button>
+          {id ? (
+            <strong>Edit workout</strong>
+          ) : (
+            <div className="elapsed">
+              <span>Elapsed</span>
+              <strong>{formatClock(elapsed)}</strong>
+            </div>
+          )}
+          <button type="button" className="finish" onClick={finish} disabled={pending}>
+            {pending ? "Saving…" : id ? "Save" : "Finish"}
+          </button>
         </div>
-        <button type="button" className="finish" onClick={finish} disabled={pending}>
-          {pending ? "…" : "Finish"}
-        </button>
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
       <label>
         Workout name
@@ -185,23 +204,24 @@ export default function WorkoutForm() {
       </label>
       {exercises.map((exercise, exerciseIndex) => (
         <section className="card" key={exerciseIndex}>
-          <div className="exercise-head">
+          <label>
+            Exercise
             <input
-              className="name-input"
-              style={{ fontSize: "1.15rem" }}
+              className="name-input small"
               value={exercise.name}
               placeholder="Bench press"
               onChange={(event) => updateExercise(exerciseIndex, { name: event.target.value })}
             />
-          </div>
+          </label>
           <select
+            aria-label="Muscle group"
             value={exercise.muscle_group}
             onChange={(event) => updateExercise(exerciseIndex, { muscle_group: event.target.value })}
           >
             <option value="">Muscle group</option>
             {MUSCLE_GROUPS.map((group) => (
               <option key={group} value={group}>
-                {group.replace("_", " ")}
+                {muscleLabel(group)}
               </option>
             ))}
           </select>
@@ -223,6 +243,7 @@ export default function WorkoutForm() {
                     <td>
                       <input
                         inputMode="decimal"
+                        aria-label={`Set ${setIndex + 1} weight in kg`}
                         value={set.weight}
                         onChange={(event) => updateSet(exerciseIndex, setIndex, { weight: event.target.value })}
                       />
@@ -230,6 +251,7 @@ export default function WorkoutForm() {
                     <td>
                       <input
                         inputMode="numeric"
+                        aria-label={`Set ${setIndex + 1} reps`}
                         value={set.reps}
                         onChange={(event) => updateSet(exerciseIndex, setIndex, { reps: event.target.value })}
                       />
@@ -238,6 +260,7 @@ export default function WorkoutForm() {
                       <input
                         className="check"
                         type="checkbox"
+                        aria-label={`Set ${setIndex + 1} done`}
                         checked={set.done}
                         onChange={(event) => updateSet(exerciseIndex, setIndex, { done: event.target.checked })}
                       />
@@ -258,7 +281,7 @@ export default function WorkoutForm() {
           </button>
         </section>
       ))}
-      <button type="button" className="btn" onClick={() => setExercises((current) => [...current, emptyExercise()])}>
+      <button type="button" className="btn quiet" onClick={() => setExercises((current) => [...current, emptyExercise()])}>
         + Add exercise
       </button>
       <input
@@ -280,7 +303,6 @@ export default function WorkoutForm() {
         + Add photo
       </button>
       {photoUrl ? <img className="post-photo" src={photoUrl} alt="Workout photo" /> : null}
-      {error ? <p className="form-error">{error}</p> : null}
     </main>
   );
 }

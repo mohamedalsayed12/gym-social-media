@@ -37,18 +37,18 @@ export default function Login() {
     <div className="stage">
       <main className="phone">
         <div className="screen auth">
-          <h1 className="wordmark lime">LIFTLOG</h1>
+          <h1 className="wordmark lime">Gym Social</h1>
           <p className="lede">Log every set. Share every PR. Train with your people.</p>
           <form onSubmit={onSubmit}>
             <label>
-              Email
+              Email or username
               <input name="username" placeholder="you@example.com" autoComplete="username" required />
             </label>
             <label>
               Password
               <input name="password" type="password" placeholder="Password" autoComplete="current-password" required />
             </label>
-            {error ? <p className="form-error">{error}</p> : null}
+            {error ? <p className="form-error" role="alert">{error}</p> : null}
             <button className="btn" type="submit" disabled={pending}>
               {pending ? "Logging in…" : "Log in"}
             </button>

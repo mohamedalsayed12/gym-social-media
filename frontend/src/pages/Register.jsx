@@ -36,7 +36,7 @@ export default function Register() {
     <div className="stage">
       <main className="phone">
         <div className="screen auth">
-          <h1 className="wordmark lime">LIFTLOG</h1>
+          <h1 className="wordmark lime">Gym Social</h1>
           <p className="lede">Create an account, then log the sets you want people to see.</p>
           <form onSubmit={onSubmit}>
             <label>
@@ -61,7 +61,7 @@ export default function Register() {
                 <input name="height" type="number" inputMode="decimal" min="50" max="250" step="0.1" required />
               </label>
             </div>
-            {error ? <p className="form-error">{error}</p> : null}
+            {error ? <p className="form-error" role="alert">{error}</p> : null}
             <button className="btn" type="submit" disabled={pending}>
               {pending ? "Creating…" : "Create account"}
             </button>

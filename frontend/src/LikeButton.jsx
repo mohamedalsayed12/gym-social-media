@@ -18,7 +18,7 @@ export default function LikeButton({ workoutId, likes, likedByMe, onChange }) {
   }
 
   return (
-    <button type="button" className={likedByMe ? "heart liked" : "heart"} onClick={toggle} disabled={pending} aria-pressed={likedByMe}>
+    <button type="button" className={likedByMe ? "heart liked" : "heart"} onClick={toggle} disabled={pending} aria-pressed={likedByMe} aria-label={`Like, ${likes} so far`}>
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z"

@@ -4,9 +4,7 @@ A social workout log. You record a session set by set, follow other lifters, lik
 
 The API is FastAPI and PostgreSQL. The UI is a small React app: a home feed, a session logger, a profile, and communities.
 
-![Gym Social mobile screens](frontend/liftlog-preview.png)
-
-The login and register screens use the wordmark LIFTLOG. The rest of the app says Gym Social.
+![Gym Social mobile screens](frontend/gym-social-preview.png)
 
 ## Stack
 
